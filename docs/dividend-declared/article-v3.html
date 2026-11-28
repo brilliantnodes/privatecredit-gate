@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Who decides who gets the dividend? Paying a tokenized share's dividend from the company's own announcement · DividendDeclared</title>
+<meta name="description" content="Why a tokenized share should not let the issuer pick the holders or key in the amount, and how DividendDeclared lets GenLayer validators read the company's dividend announcement twice and pay by fixed rules." />
+<style>
+body{font-family:Georgia,'Times New Roman',serif;max-width:720px;margin:48px auto;padding:0 20px;color:#1d2330;line-height:1.65;background:#fbfaf7}
+h1{font-size:32px;line-height:1.25;margin-bottom:6px}h2{font-size:22px;margin-top:36px}.meta{color:#5a6070;font-size:15px}
+a{color:#14527a}code{font-family:ui-monospace,monospace;font-size:14px;background:#eef0f3;padding:1px 4px;border-radius:3px}
+blockquote{border-left:3px solid #e8a53a;margin:20px 0;padding:4px 16px;color:#33394a;background:#faf4ea}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:16px 0}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f0eee8}
+.note{font-size:14px;color:#5a6070;border-top:1px solid #ddd;margin-top:40px;padding-top:12px}
+</style>
+</head>
+<body>
+<p class="meta">DividendDeclared · Brilliant Nodes · November 2026</p>
+<h1>Who decides who gets the dividend? Paying a tokenized share's dividend from the company's own announcement</h1>
+
+<p>The companies in the <a href="https://www.janushenderson.com/corporate/press-releases/global-buybacks-surge-268-as-technology-and-ai-drive-corporate-cash-returns/">Janus Henderson Global Dividends and Buybacks Index</a> paid $757.8 billion in dividends in the second quarter of 2026 alone. Behind each payment is the same basic routine. The board announces an amount per share, a record date and a payment date. Whoever is on the share register at the record date is paid on the payment date. In between, the dividend can be amended or, occasionally, cancelled.</p>
+
+<p>When a share is put on a blockchain, the routine is usually rebuilt in the simplest possible way: the issuer uploads a list of holders and an amount, and the token contract pays it. That puts three decisions in one person's hands.</p>
+
+<ul>
+<li><strong>The issuer picks the holders.</strong> If the issuer uploads "the holders at the record date", the issuer decides who is paid.</li>
+<li><strong>Someone keys in the amount.</strong> The figure, the currency, and whether the dividend is actually <em>declared</em> or only <em>proposed</em> come from a page a person reads.</li>
+<li><strong>Changes have no fixed rules.</strong> An amendment or a cancellation after the first announcement is handled however the operator decides on the day.</li>
+</ul>
+
+<p>DividendDeclared is a GenLayer Intelligent Contract that takes all three decisions out of one person's hands. It is a demonstration with a fictional company, Corrowmere Tea Company plc, and test GEN only.</p>
+
+<h2>The register is inside the contract</h2>
+<p>The first fix needs no AI at all. The contract <em>is</em> the share register: shares are issued and transferred inside it, and it keeps a balance history for every address. The record date is frozen in UTC when the dividend is declared. When holders claim, each one's entitlement is computed from its balance at that exact moment. If Bob sells shares to Carol the minute after the record time, Bob is still paid for them, as on any real register. The issuer never supplies a list.</p>
+
+<h2>What the announcement really says</h2>
+<p>The second fix is reading the announcement. Anyone who has read dividend announcements knows the line that matters is easy to misread:</p>
+
+<blockquote>"The Board <strong>proposes</strong> a final dividend of 24.5p per share, subject to approval at the AGM."<br/>"A final dividend of 24.5p per share <strong>was declared</strong> (2025: 22.0p)."<br/>"The previously declared final dividend of 24.5p per share (record date 27 November 2026) has been <strong>cancelled</strong> by the Board and will not be paid."<br/>"The final dividend will be paid as declared; the special dividend announced in June <strong>has been cancelled</strong>."</blockquote>
+
+<p>The first is not a dividend yet. The second prints two amounts, and only one is this year's. The third cancels this dividend; the fourth cancels a different one, but a reader has to be sure of that. (DividendDeclared treats them so: the first is not declared, the third is a cancellation, and the second and fourth are refused rather than guessed, because a refusal moves no money.) A contract that asks an AI model "how much is the dividend?" puts the money on a judgement that validators may not agree on exactly, and two validators that disagree by a penny cannot both be right about the payout.</p>
+
+<h2>How DividendDeclared reads it</h2>
+<p>The contract splits the job in two:</p>
+<ul>
+<li><strong>The model only copies.</strong> Each validator renders the company's announcement page itself, and its model copies the dividend's line as printed. It is never asked what the line means.</li>
+<li><strong>Code decides.</strong> Plain Python, on each validator's own copy of the page, checks that the line is really on the page, that it names the right company and ISIN, that the record date is the registered one, and that there is exactly one per-share amount in the format registered for this dividend. A closed phrase table, which anyone can read in the contract, sorts the line into declared, amended, cancelled, or only proposed. "Subject to", "if" and "may" mean not declared. A cancellation word in another clause, or in brackets, means no reading rather than a guess.</li>
+<li><strong>Validators agree exactly.</strong> The stored result is four fields: status, amount as an integer, currency and record date. A validator accepts the leader's result only if all four are identical to its own. There is no tolerance.</li>
+</ul>
+
+<h2>Read twice, with fixed rules for changes</h2>
+<p>Money moves on two readings of the same page, or on one reading and a deadline. The first reading, before the payment time, opens the payment, or ends it if it reads a cancellation. A decided second reading, after the payment time, can change that:</p>
+<table>
+<tr><th>Second reading shows</th><th>Holders get</th></tr>
+<tr><td>the same amount</td><td>the full dividend, pro rata to shares at the record time</td></tr>
+<tr><td>an amended amount</td><td>the deposit scaled to the new amount, never above the first</td></tr>
+<tr><td>a cancellation</td><td>nothing; the deposit goes back to the company</td></tr>
+<tr><td>nothing decided (page taken down, unreadable, reworded)</td><td>the first reading stands</td></tr>
+</table>
+<p>That last row matters: once a dividend is declared and read, taking the page down cannot claw the money back. Payouts are pull payments: each holder claims once, rounding dust and unclaimed money return to the company when the claim window closes, and nothing is paid before the deciding transaction is final on the network.</p>
+
+<h2>Tested live</h2>
+<p>On GenLayer Studio on 28 November 2026, a script declared five fictional dividends on one contract, each with an announcement page built to test one case: a confirmed dividend, a cancellation, another dividend's cancellation on the same line, "it has since been cancelled" in a second clause, and a status word in brackets. <strong>All five ended as their pages were built to</strong>: paid in full, cancelled with the deposit returned, the first reading standing, and two dividends that lapsed because their lines were never read as declared. Every transaction was then checked against the chain, and the deployed code was confirmed byte-identical to the code in the repository. The contract has 344 tests.</p>
+
+<h2>What it does not do</h2>
+<ul>
+<li><strong>It cannot know the truth behind the page.</strong> An issuer could publish a false cancellation and get its deposit back. The register stops the issuer choosing holders; it does not stop the issuer misreporting.</li>
+<li><strong>It refuses when in doubt.</strong> Many real announcements would be refused rather than paid. A line such as "24.5p per share (2025: 22.0p)" has two amounts, and "declared, subject to withholding tax" contains a proposal word. Refusing is safe, but it means the wording rules would need widening, carefully, before real use.</li>
+<li><strong>English only</strong>, with 14 currencies and the number format registered per dividend.</li>
+<li>The demo uses minutes where a real dividend would use weeks, and it is not legal or investment advice.</li>
+</ul>
+
+<h2>Further work</h2>
+<p>The same pattern, a register inside the contract plus a corporate announcement read twice by code, fits other corporate actions: scrip dividends with an election, rights issues, share consolidations, and coupon payments on tokenized bonds. Each has its own vocabulary and its own traps, and each would need its own closed table and its own tests.</p>
+
+<h2>See it</h2>
+<ul>
+<li>Video: <a href="https://youtu.be/eFp2Y2XvHiw">https://youtu.be/eFp2Y2XvHiw</a></li>
+<li>Code, design note and live records: <a href="https://github.com/brilliantnodes/genlayer-patterns/tree/dividend-declared/dividend-declared">github.com/brilliantnodes/genlayer-patterns</a></li>
+<li>Contract on GenLayer Studio: <a href="https://studio.genlayer.com/?import-contract=0x9Eaa96D79C1a8fD70972b9261eD91A1E09948818">0x9Eaa…8818</a></li>
+</ul>
+
+<p class="note">Every company, ISIN and figure in the demo is fictional; only test GEN moves. Nothing here is legal or investment advice. Built by Brilliant Nodes.</p>
+</body>
+</html>
